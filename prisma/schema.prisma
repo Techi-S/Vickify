@@ -1,0 +1,383 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum ROLE {
+  ADMIN
+  EDITOR
+  REVIEWER
+  VIEWER
+}
+
+enum PLATFORM {
+  INSTAGRAM
+  LINKEDIN
+  WHATSAPP
+}
+
+enum CONTENT_TYPE {
+  EDUCATIONAL
+  PROMOTIONAL
+  INFORMATIONAL
+  ENGAGEMENT
+  ANNOUNCEMENT
+  CASE_STUDY
+  PRODUCT
+  INDUSTRY_NEWS
+  CUSTOM
+}
+
+enum POST_STATUS {
+  DRAFT
+  REVIEW
+  REJECTED
+  APPROVED
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  RETRYING
+  CANCELLED
+}
+
+enum APPROVAL_STATUS {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MEDIA_TYPE {
+  IMAGE
+  VIDEO
+  ANIMATION
+  DOCUMENT
+  AUDIO
+  OTHER
+}
+
+// ==========================================
+// MODELS / ENTITIES
+// ==========================================
+
+model User {
+  id                      String                  @id @default(uuid())
+  email                   String                  @unique
+  passwordHash            String
+  name                    String?
+  avatarUrl               String?
+  role                    ROLE                    @default(VIEWER)
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+  memberships             TeamMember[]
+  contentItems            ContentItem[]
+  approvals               Approval[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference?
+  aiGenerations           AIGeneration[]
+  auditLogs               AuditLog[]
+
+  @@map("users")
+}
+
+model Team {
+  id             String          @id @default(uuid())
+  name           String
+  slug           String          @unique
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  members        TeamMember[]
+  socialAccounts SocialAccount[]
+  campaigns      Campaign[]
+  contentItems   ContentItem[]
+  mediaAssets    MediaAsset[]
+  auditLogs      AuditLog[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  id        String   @id @default(uuid())
+  teamId    String
+  userId    String
+  role      String   @default("MEMBER")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([teamId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+model SocialAccount {
+  id                String        @id @default(uuid())
+  teamId            String
+  platform          PLATFORM
+  accountName       String
+  accountHandle     String?
+  platformAccountId String
+  accessToken       String?
+  refreshToken      String?
+  tokenExpiresAt    DateTime?
+  isActive          Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  channelPosts      ChannelPost[]
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, platform, platformAccountId])
+  @@index([teamId])
+  @@index([platform])
+  @@map("social_accounts")
+}
+
+model Campaign {
+  id           String        @id @default(uuid())
+  teamId       String
+  name         String
+  description  String?
+  startDate    DateTime?
+  endDate      DateTime?
+  tags         String[]      @default([])
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  contentItems ContentItem[]
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+  @@map("campaigns")
+}
+
+model ContentItem {
+  id             String         @id @default(uuid())
+  teamId         String
+  campaignId     String?
+  authorId       String
+  title          String
+  masterBody     String
+  contentType    CONTENT_TYPE   @default(INFORMATIONAL)
+  topic          String?
+  objective      String?
+  targetAudience String?
+  tone           String?
+  keyPoints      String[]       @default([])
+  callToAction   String?
+  startDate      DateTime?
+  numberOfDays   Int?           @default(1)
+  tags           String[]       @default([])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  channelPosts   ChannelPost[]
+  mediaAssets    MediaAsset[]
+  aiGenerations  AIGeneration[]
+
+  team     Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  campaign Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  author   User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+  @@index([campaignId])
+  @@index([authorId])
+  @@index([contentType])
+  @@map("content_items")
+}
+
+model ChannelPost {
+  id                  String               @id @default(uuid())
+  contentItemId       String
+  socialAccountId     String?
+  platform            PLATFORM
+  title               String?
+  caption             String
+  hashtags            String[]             @default([])
+  mediaReference      String[]             @default([])
+  scheduledAt         DateTime?
+  timezone            String               @default("Asia/Kolkata")
+  status              POST_STATUS          @default(DRAFT)
+  platformPostId      String?
+  publishedAt         DateTime?
+  failureReason       String?
+  retryCount          Int                  @default(0)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  approvals           Approval[]
+  publicationAttempts PublicationAttempt[]
+  schedules           Schedule[]
+
+  contentItem   ContentItem    @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+
+  @@index([contentItemId])
+  @@index([socialAccountId])
+  @@index([platform])
+  @@index([status])
+  @@index([scheduledAt])
+  @@map("channel_posts")
+}
+
+model MediaAsset {
+  id            String     @id @default(uuid())
+  teamId        String
+  contentItemId String?
+  fileName      String
+  fileUrl       String
+  mimeType      String
+  mediaType     MEDIA_TYPE
+  fileSize      Int?
+  width         Int?
+  height        Int?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  team        Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  contentItem ContentItem? @relation(fields: [contentItemId], references: [id], onDelete: SetNull)
+
+  @@index([teamId])
+  @@index([contentItemId])
+  @@index([mediaType])
+  @@map("media_assets")
+}
+
+model Approval {
+  id            String          @id @default(uuid())
+  channelPostId String
+  reviewerId    String
+  status        APPROVAL_STATUS @default(PENDING)
+  comments      String?
+  reviewedAt    DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  channelPost ChannelPost @relation(fields: [channelPostId], references: [id], onDelete: Cascade)
+  reviewer    User        @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+
+  @@index([channelPostId])
+  @@index([reviewerId])
+  @@index([status])
+  @@map("approvals")
+}
+
+model Schedule {
+  id             String   @id @default(uuid())
+  channelPostId  String
+  scheduledTime  DateTime
+  timezone       String   @default("Asia/Kolkata")
+  isRecurring    Boolean  @default(false)
+  cronExpression String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  channelPost ChannelPost @relation(fields: [channelPostId], references: [id], onDelete: Cascade)
+
+  @@index([channelPostId])
+  @@index([scheduledTime])
+  @@index([isActive])
+  @@map("schedules")
+}
+
+model PublicationAttempt {
+  id               String    @id @default(uuid())
+  channelPostId    String
+  attemptNumber    Int
+  startTime        DateTime  @default(now())
+  completionTime   DateTime?
+  success          Boolean
+  providerResponse Json?
+  errorMessage     String?
+  createdAt        DateTime  @default(now())
+
+  channelPost ChannelPost @relation(fields: [channelPostId], references: [id], onDelete: Cascade)
+
+  @@index([channelPostId])
+  @@index([success])
+  @@index([startTime])
+  @@map("publication_attempts")
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  metadata  Json?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  emailEnabled     Boolean  @default(true)
+  inAppEnabled     Boolean  @default(true)
+  slackEnabled     Boolean  @default(false)
+  notifyOnApproval Boolean  @default(true)
+  notifyOnFailure  Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model AIGeneration {
+  id            String   @id @default(uuid())
+  userId        String
+  contentItemId String?
+  prompt        String
+  resultText    String
+  modelUsed     String
+  tokensUsed    Int?
+  createdAt     DateTime @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentItem ContentItem? @relation(fields: [contentItemId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([contentItemId])
+  @@map("ai_generations")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      String
+  action     String
+  entityType String
+  entityId   String
+  teamId     String?
+  metadata   Json?
+  timestamp  DateTime @default(now())
+
+  actorUser User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  team      Team? @relation(fields: [teamId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([teamId])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
